@@ -2,8 +2,9 @@ module github.com/arenaallocator/amp
 
 go 1.27.5
 
+require charm.land/bubbletea/v2 v2.4.1
+
 require (
-	charm.land/bubbletea/v2 v2.4.1 // indirect
 	github.com/bits-and-blooms/bitset v1.24.6 // indirect
 	github.com/charmbracelet/colorprofile v0.4.3 // indirect
 	github.com/charmbracelet/ultraviolet v0.0.0-20261204153200-39a299002c94 // indirect
