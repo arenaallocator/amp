@@ -39,6 +39,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m model) View() tea.View {
 	v := tea.NewView("hello")
+	v.AltScreen = true
 	v.Images = []tea.Image{{
 		Image:  m.picture,
 		X:      22 + m.x,
