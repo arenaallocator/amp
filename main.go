@@ -9,14 +9,18 @@ import (
 	"os"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 )
 
-const width, height = 24, 12
+const (
+	imgX, imgY = 0, 0
+	imgW, imgH = 12, 12
+)
 
 type model struct {
-	picture  image.Image
-	x, y     int
-	protocol string
+	picture                   image.Image
+	windowWidth, windowHeight int
+	protocol                  string
 }
 
 func (m model) Init() tea.Cmd {
@@ -27,6 +31,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.ImageSupportMsg:
 		m.protocol = msg.Protocol.String()
+	case tea.WindowSizeMsg:
+		m.windowWidth, m.windowHeight = msg.Width, msg.Height
 
 	case tea.KeyPressMsg:
 		switch msg.String() {
@@ -38,14 +44,16 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m model) View() tea.View {
-	v := tea.NewView("hello")
+	screen := lipgloss.NewStyle().Width(m.windowWidth).Height(m.windowHeight).Render()
+	v := tea.NewView(screen)
+
 	v.AltScreen = true
 	v.Images = []tea.Image{{
 		Image:  m.picture,
-		X:      22 + m.x,
-		Y:      1 + m.y,
-		Width:  width,
-		Height: height,
+		X:      imgX,
+		Y:      imgY,
+		Width:  imgW,
+		Height: imgH,
 	}}
 	return v
 }
