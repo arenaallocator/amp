@@ -47,13 +47,14 @@ func loadSongs(dir string) ([]song, error) {
 		if err != nil {
 			return err
 		}
-		s := song{path: path}
-		if metadata.Title() == "" {
-			s.title = "Unknown"
+		s := song{path: path, title: "Unknown", artist: "Unknown"}
+		if t := metadata.Title(); t != "" {
+			s.title = t
 		}
-		if metadata.Artist() == "" {
-			s.artist = "Unknown"
+		if t := metadata.Artist(); t != "" {
+			s.artist = t
 		}
+		println(s.title, s.artist, s.path)
 		songs = append(songs, s)
 		return nil
 	})
@@ -98,6 +99,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.list.SetSize(msg.Width-h, msg.Height-v)
 	case songMsg:
 		m.songs, m.err = msg.songs, msg.err
+		items := make([]list.Item, len(msg.songs))
+		for i, s := range msg.songs {
+			items[i] = s
+		}
+		return m, m.list.SetItems(items)
 	}
 
 	var cmd tea.Cmd
@@ -106,7 +112,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func main() {
-	m := model{playing: -1}
+	l := list.New(nil, list.NewDefaultDelegate(), 0, 0)
+	m := model{list: l, playing: -1}
 	if _, err := tea.NewProgram(m).Run(); err != nil {
 		fmt.Println("error: ", err)
 		os.Exit(1)
