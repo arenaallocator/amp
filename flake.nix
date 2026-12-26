@@ -46,6 +46,9 @@
 
               # https://github.com/golangci/golangci-lint
               golangci-lint
+              yt-dlp
+              ffmpeg
+              mpv
 
               inputs.self.formatter.${system}
             ];
