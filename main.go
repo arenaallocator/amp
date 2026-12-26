@@ -1,8 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"image"
+	"image/draw"
+	_ "image/jpeg"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -21,6 +24,7 @@ type model struct {
 	highlighted   int
 	playing       int
 	cover         image.Image
+	coverPath     string
 	width, height int
 	err           error
 }
@@ -64,6 +68,32 @@ func loadSongs(dir string) ([]song, error) {
 	return songs, nil
 }
 
+func readCover(path string) image.Image {
+	// open file
+	f, err := os.Open(path)
+	if err != nil {
+		return nil
+	}
+	err = f.Close()
+	if err != nil {
+		return nil
+	}
+	if metadata, err := tag.ReadFrom(f); err == nil && metadata.Picture() != nil {
+		if img, _, err := image.Decode(bytes.NewReader(metadata.Picture().Data)); err != nil {
+			return img
+		}
+	}
+	blank := image.NewRGBA(image.Rect(0, 0, 400, 400))
+	draw.Draw(blank, blank.Rect.Bounds(), image.White, image.Point{}, draw.Src)
+	return blank
+}
+
+func (m model) imageWidth() int {
+	h, v := docStyle.GetFrameSize()
+	// font being almost twice in height than width
+	return max(min((m.width-h)/2, (m.height-v)*2), 0)
+}
+
 func load() tea.Msg {
 	// read the config file
 	cfg, err := loadConfig()
@@ -83,20 +113,30 @@ func (m model) Init() tea.Cmd {
 }
 
 func (m model) View() tea.View {
-	v := tea.NewView(docStyle.Render(m.list.View()))
+	w := m.imageWidth()
+	v := tea.NewView(docStyle.PaddingLeft(w).Render(m.list.View()))
 	v.AltScreen = true
+	v.Images = []tea.Image{{
+		Image:  m.cover,
+		X:      docStyle.GetMarginLeft(),
+		Y:      docStyle.GetMarginTop(),
+		Width:  w,
+		Height: w / 2,
+	}}
 	return v
 }
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	var set tea.Cmd
 	switch msg := msg.(type) {
 	case tea.KeyPressMsg:
 		if msg.String() == "ctrl+c" {
 			return m, tea.Quit
 		}
 	case tea.WindowSizeMsg:
+		m.width, m.height = msg.Width, msg.Height
 		h, v := docStyle.GetFrameSize()
-		m.list.SetSize(msg.Width-h, msg.Height-v)
+		m.list.SetSize(msg.Width-h-m.imageWidth(), msg.Height-v)
 	case songMsg:
 		m.songs, m.err = msg.songs, msg.err
 		items := make([]list.Item, len(msg.songs))
@@ -108,7 +148,12 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	var cmd tea.Cmd
 	m.list, cmd = m.list.Update(msg)
-	return m, cmd
+
+	if s, ok := m.list.SelectedItem().(song); ok && s.path != m.coverPath {
+		m.coverPath = s.path
+		m.cover = readCover(s.path)
+	}
+	return m, tea.Batch(set, cmd)
 }
 
 func main() {
