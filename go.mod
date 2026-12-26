@@ -5,6 +5,7 @@ go 1.27.5
 require (
 	charm.land/bubbletea/v2 v2.4.1
 	charm.land/lipgloss/v2 v2.1.1
+	github.com/dhowden/tag v0.0.0-20240417053706-3d75831295e8
 )
 
 require (

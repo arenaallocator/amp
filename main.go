@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"image"
+	"image/draw"
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
@@ -10,17 +12,19 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/dhowden/tag"
 )
 
 const (
 	imgX, imgY = 0, 0
-	imgW, imgH = 12, 12
+	imgW       = 32
 )
 
 type model struct {
 	picture                   image.Image
 	windowWidth, windowHeight int
 	protocol                  string
+	metadata                  tag.Metadata
 }
 
 func (m model) Init() tea.Cmd {
@@ -49,24 +53,31 @@ func (m model) View() tea.View {
 
 	v.AltScreen = true
 	v.Images = []tea.Image{{
-		Image:  m.picture,
-		X:      imgX,
-		Y:      imgY,
-		Width:  imgW,
-		Height: imgH,
+		Image: m.picture,
+		X:     imgX,
+		Y:     imgY,
+		Width: imgW,
 	}}
 	return v
 }
 
 func main() {
-	var picture image.Image
+	picture := createImage(400, 400)
 	if len(os.Args) > 1 {
 		f, err := os.Open(os.Args[1])
 		if err != nil {
 			fmt.Println("Error opening image", err)
 			os.Exit(1)
 		}
-		picture, _, err = image.Decode(f)
+		metadata, err := GetSongMetadata(f)
+		if err != nil {
+			fmt.Println("failed to get song metadata", err)
+		}
+		pic := metadata.Picture()
+		if pic != nil {
+			fmt.Println("no cover art found")
+		}
+		picture, _, err = image.Decode(bytes.NewReader(pic.Data))
 		_ = f.Close()
 		if err != nil {
 			fmt.Println("Error decoding image", err)
@@ -78,4 +89,10 @@ func main() {
 		fmt.Println("Error running program", err)
 		os.Exit(1)
 	}
+}
+
+func createImage(w, h int) image.Image {
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	draw.Draw(img, img.Bounds(), image.White, image.Point{}, draw.Src)
+	return img
 }
