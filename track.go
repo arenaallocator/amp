@@ -40,7 +40,6 @@ func GetTrackInfo(path string) (Track, error) {
 }
 
 type song struct {
-	idx    int
 	path   string
 	title  string
 	artist string

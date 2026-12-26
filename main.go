@@ -3,11 +3,14 @@ package main
 import (
 	"fmt"
 	"image"
+	"io/fs"
 	"os"
+	"path/filepath"
 
 	"charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/dhowden/tag"
 )
 
 var docStyle = lipgloss.NewStyle().Margin(1, 2)
@@ -19,10 +22,63 @@ type model struct {
 	playing       int
 	cover         image.Image
 	width, height int
+	err           error
+}
+
+type songMsg struct {
+	songs []song
+	err   error
+}
+
+func loadSongs(dir string) ([]song, error) {
+	var songs []song
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		f, err := os.Open(path)
+		if err != nil {
+			return err
+		}
+		metadata, err := tag.ReadFrom(f)
+		if err != nil {
+			return err
+		}
+		s := song{path: path}
+		if metadata.Title() == "" {
+			s.title = "Unknown"
+		}
+		if metadata.Artist() == "" {
+			s.artist = "Unknown"
+		}
+		songs = append(songs, s)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return songs, nil
+}
+
+func load() tea.Msg {
+	// read the config file
+	cfg, err := loadConfig()
+	if err != nil {
+		return songMsg{err: err}
+	}
+	// reading all songs and their metadata
+	songs, err := loadSongs(cfg.Dirs[0])
+	if err != nil {
+		return songMsg{err: err}
+	}
+	return songMsg{songs: songs, err: nil}
 }
 
 func (m model) Init() tea.Cmd {
-	return nil
+	return load
 }
 
 func (m model) View() tea.View {
@@ -40,6 +96,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		h, v := docStyle.GetFrameSize()
 		m.list.SetSize(msg.Width-h, msg.Height-v)
+	case songMsg:
+		m.songs, m.err = msg.songs, msg.err
 	}
 
 	var cmd tea.Cmd
@@ -48,15 +106,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func main() {
-	items := []list.Item{
-		song{title: "Song 1", artist: "artist 1", path: "path"},
-	}
-
-	m := model{list: list.New(items, list.NewDefaultDelegate(), 0, 0)}
-	m.list.Title = "songs"
-	p := tea.NewProgram(m)
-	if _, err := p.Run(); err != nil {
-		fmt.Println("error running program: ", err)
+	m := model{playing: -1}
+	if _, err := tea.NewProgram(m).Run(); err != nil {
+		fmt.Println("error: ", err)
 		os.Exit(1)
 	}
 }
