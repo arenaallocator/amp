@@ -1,0 +1,36 @@
+package main
+
+import (
+	"image"
+	"os"
+
+	"github.com/dhowden/tag"
+)
+
+type Track struct {
+	Title, Album, Artist string
+	Cover                image.Image
+}
+
+func GetTrackInfo(path string) (Track, error) {
+	t := Track{Title: "Unknown", Album: "Unknown", Artist: "Unknown"}
+	f, err := os.Open(path)
+	if err != nil {
+		return t, err
+	}
+	meta, err := tag.ReadFrom(f)
+	if err != nil {
+		return t, err
+	}
+	if s := meta.Title(); s != "" {
+		t.Title = s
+	}
+	if s := meta.Artist(); s != "" {
+		t.Artist = s
+	}
+	err = f.Close()
+	if err != nil {
+		return t, err
+	}
+	return t, nil
+}
