@@ -1,8 +1,6 @@
 package main
 
 import (
-	"bytes"
-	"image"
 	"os"
 
 	"github.com/dhowden/tag"
@@ -10,7 +8,6 @@ import (
 
 type Track struct {
 	Title, Album, Artist string
-	Cover                image.Image
 }
 
 type Playlist struct {
@@ -35,16 +32,6 @@ func GetTrackInfo(path string) (Track, error) {
 	if s := meta.Artist(); s != "" {
 		t.Artist = s
 	}
-	if pic := meta.Picture(); pic != nil {
-		img, _, err := image.Decode(bytes.NewReader(pic.Data))
-		if err == nil {
-			t.Cover = img
-		}
-		if err != nil || img == nil {
-			// have to add a default png or white image as placeholder if there is no image
-		}
-	}
-
 	err = f.Close()
 	if err != nil {
 		return t, err
