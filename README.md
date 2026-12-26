@@ -21,3 +21,19 @@ mv amp ~/.local/bin # or wtv you have in path
 amp # defaults to $XDG_MUSIC_DIR
 ```
 
+
+# notes
+the process ??
+- user type amp
+- it opens the default page
+```
+|----------|---------|
+|   image  | queue   |
+|          | / dirs  |
+|----------|---------|
+| player + controls  |
+|----------|---------|
+```
+- user adds a directory and we recursively traverse and load each track metadata in memory
+- render the list and on clicking play we start to play from index 0
+- user can scroll through the list and play any song
