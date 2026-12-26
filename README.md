@@ -35,5 +35,6 @@ the process ??
 |----------|---------|
 ```
 - user adds a directory and we recursively traverse and load each track metadata in memory
+  - load each song one by one?? would that be slow. maybe pass it background idk
 - render the list and on clicking play we start to play from index 0
 - user can scroll through the list and play any song
