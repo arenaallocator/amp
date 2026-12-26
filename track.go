@@ -38,3 +38,22 @@ func GetTrackInfo(path string) (Track, error) {
 	}
 	return t, nil
 }
+
+type song struct {
+	idx    int
+	path   string
+	title  string
+	artist string
+}
+
+func (s song) Title() string {
+	return s.title
+}
+
+func (s song) Description() string {
+	return s.artist
+}
+
+func (s song) FilterValue() string {
+	return s.title + " " + s.artist
+}
