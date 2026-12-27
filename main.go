@@ -6,6 +6,8 @@ import (
 	"image"
 	"image/draw"
 	_ "image/jpeg"
+	_ "image/png"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -20,9 +22,7 @@ var docStyle = lipgloss.NewStyle().Margin(1, 2)
 
 type model struct {
 	list          list.Model
-	songs         []song
-	highlighted   int
-	playing       int
+	queue         Queue
 	cover         image.Image
 	coverPath     string
 	width, height int
@@ -30,12 +30,12 @@ type model struct {
 }
 
 type songMsg struct {
-	songs []song
+	songs []Song
 	err   error
 }
 
-func loadSongs(dir string) ([]song, error) {
-	var songs []song
+func loadSongs(dir string) ([]Song, error) {
+	var songs []Song
 	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -51,7 +51,7 @@ func loadSongs(dir string) ([]song, error) {
 		if err != nil {
 			return err
 		}
-		s := song{path: path, title: "Unknown", artist: "Unknown"}
+		s := Song{path: path, title: "Unknown", artist: "Unknown"}
 		if t := metadata.Title(); t != "" {
 			s.title = t
 		}
@@ -74,14 +74,14 @@ func readCover(path string) image.Image {
 	if err != nil {
 		return nil
 	}
+	if metadata, err := tag.ReadFrom(f); err == nil && metadata.Picture() != nil {
+		if img, _, err := image.Decode(bytes.NewReader(metadata.Picture().Data)); err == nil {
+			return img
+		}
+	}
 	err = f.Close()
 	if err != nil {
 		return nil
-	}
-	if metadata, err := tag.ReadFrom(f); err == nil && metadata.Picture() != nil {
-		if img, _, err := image.Decode(bytes.NewReader(metadata.Picture().Data)); err != nil {
-			return img
-		}
 	}
 	blank := image.NewRGBA(image.Rect(0, 0, 400, 400))
 	draw.Draw(blank, blank.Rect.Bounds(), image.White, image.Point{}, draw.Src)
@@ -133,12 +133,18 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.String() == "ctrl+c" {
 			return m, tea.Quit
 		}
+		if msg.String() == "enter" && m.list.FilterState() != list.Filtering && m.list.SelectedItem() != nil {
+			m.queue.Play(m.list.GlobalIndex())
+			if s, ok := m.queue.Current(); ok {
+				m.list.SetDelegate(delegate{list.NewDefaultDelegate(), s.path})
+			}
+		}
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		h, v := docStyle.GetFrameSize()
 		m.list.SetSize(msg.Width-h-m.imageWidth(), msg.Height-v)
 	case songMsg:
-		m.songs, m.err = msg.songs, msg.err
+		m.queue.songs, m.err = msg.songs, msg.err
 		items := make([]list.Item, len(msg.songs))
 		for i, s := range msg.songs {
 			items[i] = s
@@ -149,16 +155,29 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
 	m.list, cmd = m.list.Update(msg)
 
-	if s, ok := m.list.SelectedItem().(song); ok && s.path != m.coverPath {
+	if s, ok := m.list.SelectedItem().(Song); ok && s.path != m.coverPath {
 		m.coverPath = s.path
 		m.cover = readCover(s.path)
 	}
 	return m, tea.Batch(set, cmd)
 }
 
+type delegate struct {
+	list.DefaultDelegate
+	playing string
+}
+
+func (d delegate) Render(w io.Writer, m list.Model, idx int, item list.Item) {
+	if s, ok := item.(Song); ok && s.path == d.playing {
+		s.artist = "> playing" + s.artist
+		item = s
+	}
+	d.DefaultDelegate.Render(w, m, idx, item)
+}
+
 func main() {
 	l := list.New(nil, list.NewDefaultDelegate(), 0, 0)
-	m := model{list: l, playing: -1}
+	m := model{list: l}
 	if _, err := tea.NewProgram(m).Run(); err != nil {
 		fmt.Println("error: ", err)
 		os.Exit(1)

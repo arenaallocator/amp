@@ -2,8 +2,8 @@
 A Minimalistic terminal music player.
 
 Goals:
-- [ ] render a clean image
-- [ ] render a list of songs the image that can be used to play the music
+- [x] render a clean image
+- [x] render a list of songs the image that can be used to play the music
 - [ ] make the backend to handle music playing
 - [ ] rendering the waveform for each different song where the song timeline is
 - [ ] have different settings for songs such as play/pause, etc

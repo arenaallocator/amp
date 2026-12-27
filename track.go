@@ -39,20 +39,20 @@ func GetTrackInfo(path string) (Track, error) {
 	return t, nil
 }
 
-type song struct {
+type Song struct {
 	path   string
 	title  string
 	artist string
 }
 
-func (s song) Title() string {
+func (s Song) Title() string {
 	return s.title
 }
 
-func (s song) Description() string {
+func (s Song) Description() string {
 	return s.artist
 }
 
-func (s song) FilterValue() string {
+func (s Song) FilterValue() string {
 	return s.title + " " + s.artist
 }
