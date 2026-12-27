@@ -3,42 +3,46 @@ package main
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"net"
 	"os"
 	"os/exec"
-	"path/filepath"
-	"time"
+	"syscall"
 )
 
 type Player struct {
 	cmd  *exec.Cmd
 	conn net.Conn
-	dir  string
 }
 
 func NewPlayer() (*Player, error) {
-	// create temp dir
-	dir, err := os.MkdirTemp("", "player-")
+	// create a socket pair to connect with mpv
+	fds, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_STREAM|syscall.SOCK_CLOEXEC, 0)
 	if err != nil {
 		return nil, err
 	}
-	sock := filepath.Join(dir, "mpv.sock")
-	cmd := exec.Command("mpv", "--idle", "--no-video", "--no-terminal", "--gapless-audio=yes", "--prefetch-playlist=yes", "--input-ipc-server="+sock)
-	if err := cmd.Start(); err != nil {
-		err := os.RemoveAll(dir)
-		if err != nil {
-			return nil, err
-		}
+	// create two socket files
+	amp := os.NewFile(uintptr(fds[0]), "amp")
+	mpv := os.NewFile(uintptr(fds[1]), "mpv")
+
+	// defer close them and join error if any of them fail
+	defer func() {
+		errors.Join(err, amp.Close(), mpv.Close())
+	}()
+
+	// get the conn
+	conn, err := net.FileConn(amp)
+	if err != nil {
 		return nil, err
 	}
-	p := &Player{cmd: cmd, dir: dir}
-	for range 100 {
-		if p.conn, err = net.Dial("unix", sock); err == nil {
-			return p, nil
-		}
-		time.Sleep(20 * time.Millisecond)
+	// run mpv
+	cmd := exec.Command("mpv", "--idle", "--no-video", "--no-terminal", "--gapless-audio=yes", "--prefetch-playlist=yes", "--input-ipc-client=fd://3")
+	cmd.ExtraFiles = []*os.File{mpv}
+	if err := cmd.Start(); err != nil {
+		conn.Close()
+		return nil, err
 	}
-	return nil, err
+	return &Player{cmd: cmd, conn: conn}, nil
 }
 
 func (p *Player) send(args ...any) error {
@@ -57,25 +61,8 @@ func (p *Player) TogglePause() error {
 }
 
 func (p *Player) Close() error {
-	if p.conn != nil {
-		err := p.conn.Close()
-		if err != nil {
-			return err
-		}
-	}
-	err := p.cmd.Process.Kill()
-	if err != nil {
-		return err
-	}
-	err = p.cmd.Wait()
-	if err != nil {
-		return err
-	}
-	err = os.RemoveAll(p.dir)
-	if err != nil {
-		return err
-	}
-	return nil
+	// collecting errors like pokemons
+	return errors.Join(p.conn.Close(), p.cmd.Wait())
 }
 
 func (p *Player) Listen(ended func()) {

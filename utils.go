@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -58,9 +59,8 @@ func readMetadata(path string) (tag.Metadata, error) {
 	if err != nil {
 		return nil, err
 	}
-	err = f.Close()
-	if err != nil {
-		return nil, err
-	}
+	defer func() {
+		err = errors.Join(err, f.Close())
+	}()
 	return tag.ReadFrom(f)
 }
