@@ -33,7 +33,6 @@ func (q *Queue) Play(i int) {
 
 func (q *Queue) Step(x int) {
 	// if its out of bounds we just go to last. this is for dyanmic step count
-	q.Play(len(q.songs) - 1)
 	if len(q.songs) == 0 {
 		return
 	}
