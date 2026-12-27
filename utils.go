@@ -78,7 +78,7 @@ var blankCover = func() image.Image {
 func ReadCover(path string) image.Image {
 	metadata, _ := readMetadata(path)
 	if metadata != nil && metadata.Picture() != nil {
-		if img, _, err := image.Decode(bytes.NewReader(metadata.Picture().Data)); err != nil {
+		if img, _, err := image.Decode(bytes.NewReader(metadata.Picture().Data)); err == nil {
 			return img
 		}
 	}
