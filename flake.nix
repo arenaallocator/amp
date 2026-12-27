@@ -49,6 +49,7 @@
               yt-dlp
               ffmpeg
               mpv
+              pulseaudio
 
               inputs.self.formatter.${system}
             ];

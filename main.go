@@ -26,6 +26,7 @@ type model struct {
 	cover         image.Image
 	coverPath     string
 	width, height int
+	player        *Player
 	err           error
 }
 
@@ -33,6 +34,8 @@ type songMsg struct {
 	songs []Song
 	err   error
 }
+
+type songEndedMsg struct{}
 
 func loadSongs(dir string) ([]Song, error) {
 	var songs []Song
@@ -68,6 +71,12 @@ func loadSongs(dir string) ([]Song, error) {
 	return songs, nil
 }
 
+func (m *model) playCurrent() {
+	if s, ok := m.queue.Current(); ok {
+		m.err = m.player.Play(s.path)
+		m.list.SetDelegate(delegate{list.NewDefaultDelegate(), s.path})
+	}
+}
 func readCover(path string) image.Image {
 	// open file
 	f, err := os.Open(path)
@@ -135,16 +144,21 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if msg.String() == "enter" && m.list.FilterState() != list.Filtering && m.list.SelectedItem() != nil {
 			m.queue.Play(m.list.GlobalIndex())
-			if s, ok := m.queue.Current(); ok {
-				m.list.SetDelegate(delegate{list.NewDefaultDelegate(), s.path})
-			}
+			m.playCurrent()
+		}
+		if msg.String() == "space" && m.list.FilterState() != list.Filtering {
+			m.err = m.player.TogglePause()
 		}
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		h, v := docStyle.GetFrameSize()
 		m.list.SetSize(msg.Width-h-m.imageWidth(), msg.Height-v)
 	case songMsg:
-		m.queue.songs, m.err = msg.songs, msg.err
+		m.err = msg.err
+		if msg.err != nil {
+			m.list.Title = msg.err.Error()
+		}
+		m.queue.Load(msg.songs)
 		items := make([]list.Item, len(msg.songs))
 		for i, s := range msg.songs {
 			items[i] = s
@@ -176,9 +190,23 @@ func (d delegate) Render(w io.Writer, m list.Model, idx int, item list.Item) {
 }
 
 func main() {
+	player, err := NewPlayer()
+	if err != nil {
+		fmt.Println("error: ", err)
+		os.Exit(1)
+	}
 	l := list.New(nil, list.NewDefaultDelegate(), 0, 0)
-	m := model{list: l}
-	if _, err := tea.NewProgram(m).Run(); err != nil {
+	p := tea.NewProgram(model{list: l, player: player})
+	go player.Listen(func() { p.Send(songEndedMsg{}) })
+	_, err = p.Run()
+	if err != nil {
+		fmt.Println("error: ", err)
+	}
+	err = player.Close()
+	if err != nil {
+		fmt.Println("error: ", err)
+	}
+	if err != nil {
 		fmt.Println("error: ", err)
 		os.Exit(1)
 	}
