@@ -172,7 +172,7 @@ func (m *model) Play() {
 }
 
 func (m model) playNext() (model, tea.Cmd) {
-	if m.queue.pos >= 0 && m.queue.pos < len(m.queue.songs) {
+	if m.queue.pos >= 0 && m.queue.pos < len(m.queue.songs)-1 {
 		m.queue.Step(STEP_DELTA_ONE)
 		m.playNext()
 	}
