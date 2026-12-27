@@ -4,40 +4,63 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"github.com/dhowden/tag"
 )
 
-func loadSongs(dir string) ([]Song, error) {
+func LoadSongs(dir string) ([]Song, error) {
 	var songs []Song
 	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		if d.IsDir() {
-			return nil
+		// want to check if the read file is a audio file or not.
+		// two choices: filetype package or ext array and compare the ext.
+		// filetype reads each file so would just slow the application. ext array is just accurate till the file names are accurate (unreliable)
+		// going with ext array
+		// TODO: FIND A BETTER AND FASTER WAY TO DO IT
+		if !d.IsDir() && slices.Contains(audioExts, strings.ToLower(filepath.Ext(path))) {
+			song, err := ReadSong(path)
+			if err != nil {
+				return err
+			}
+			songs = append(songs, song)
 		}
-		f, err := os.Open(path)
-		if err != nil {
-			return err
-		}
-		metadata, err := tag.ReadFrom(f)
-		if err != nil {
-			return err
-		}
-		s := Song{path: path, title: "Unknown", artist: "Unknown"}
-		if t := metadata.Title(); t != "" {
-			s.title = t
-		}
-		if t := metadata.Artist(); t != "" {
-			s.artist = t
-		}
-		println(s.title, s.artist, s.path)
-		songs = append(songs, s)
 		return nil
 	})
+	return songs, err
+}
+
+// `ReadSong` returns the song metadata and error if it fails to return metadata. Doesnt fail as if metadata read fails. it return the pre created song object.
+func ReadSong(path string) (Song, error) {
+	song := Song{path: path, title: filepath.Base(path), artist: "Unknown"}
+	metadata, err := readMetadata(path)
+	if err != nil {
+		return song, err
+	}
+	if metadata == nil {
+		return song, nil
+	}
+	if t := metadata.Title(); t != "" {
+		song.title = t
+	}
+	if t := metadata.Artist(); t != "" {
+		song.artist = t
+	}
+	return song, nil
+}
+
+// readMetadata opens the file from `path` and returns the metadata of the song file
+func readMetadata(path string) (tag.Metadata, error) {
+	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
-	return songs, nil
+	err = f.Close()
+	if err != nil {
+		return nil, err
+	}
+	return tag.ReadFrom(f)
 }
