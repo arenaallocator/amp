@@ -1,21 +1,16 @@
 package main
 
 import (
-	"bytes"
 	"fmt"
 	"image"
-	"image/draw"
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
-	"io/fs"
 	"os"
-	"path/filepath"
 
 	"charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-	"github.com/dhowden/tag"
 )
 
 var docStyle = lipgloss.NewStyle().Margin(1, 2)
@@ -23,11 +18,10 @@ var docStyle = lipgloss.NewStyle().Margin(1, 2)
 type model struct {
 	list          list.Model
 	queue         Queue
+	player        *Player
 	cover         image.Image
 	coverPath     string
 	width, height int
-	player        *Player
-	err           error
 }
 
 type songMsg struct {
@@ -35,66 +29,24 @@ type songMsg struct {
 	err   error
 }
 
+type coverMsg struct {
+	path  string
+	cover image.Image
+}
+
 type songEndedMsg struct{}
 
-func loadSongs(dir string) ([]Song, error) {
-	var songs []Song
-	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
-			return nil
-		}
-		f, err := os.Open(path)
-		if err != nil {
-			return err
-		}
-		metadata, err := tag.ReadFrom(f)
-		if err != nil {
-			return err
-		}
-		s := Song{path: path, title: "Unknown", artist: "Unknown"}
-		if t := metadata.Title(); t != "" {
-			s.title = t
-		}
-		if t := metadata.Artist(); t != "" {
-			s.artist = t
-		}
-		println(s.title, s.artist, s.path)
-		songs = append(songs, s)
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	return songs, nil
+func initialModel(p *Player) model {
+	l := list.New(nil, list.NewDefaultDelegate(), 0, 0)
+	l.Title = "loading..."
+	return model{list: l, player: p}
 }
 
 func (m *model) playCurrent() {
 	if s, ok := m.queue.Current(); ok {
-		m.err = m.player.Play(s.path)
+		m.player.Play(s.path)
 		m.list.SetDelegate(delegate{list.NewDefaultDelegate(), s.path})
 	}
-}
-func readCover(path string) image.Image {
-	// open file
-	f, err := os.Open(path)
-	if err != nil {
-		return nil
-	}
-	if metadata, err := tag.ReadFrom(f); err == nil && metadata.Picture() != nil {
-		if img, _, err := image.Decode(bytes.NewReader(metadata.Picture().Data)); err == nil {
-			return img
-		}
-	}
-	err = f.Close()
-	if err != nil {
-		return nil
-	}
-	blank := image.NewRGBA(image.Rect(0, 0, 400, 400))
-	draw.Draw(blank, blank.Rect.Bounds(), image.White, image.Point{}, draw.Src)
-	return blank
 }
 
 func (m model) imageWidth() int {
@@ -110,11 +62,8 @@ func load() tea.Msg {
 		return songMsg{err: err}
 	}
 	// reading all songs and their metadata
-	songs, err := loadSongs(cfg.Dirs[0])
-	if err != nil {
-		return songMsg{err: err}
-	}
-	return songMsg{songs: songs, err: nil}
+	songs, err := LoadSongs(cfg.Dirs[0])
+	return songMsg{songs: songs, err: err}
 }
 
 func (m model) Init() tea.Cmd {
@@ -136,44 +85,98 @@ func (m model) View() tea.View {
 }
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	var set tea.Cmd
 	switch msg := msg.(type) {
 	case tea.KeyPressMsg:
-		if msg.String() == "ctrl+c" {
-			return m, tea.Quit
-		}
-		if msg.String() == "enter" && m.list.FilterState() != list.Filtering && m.list.SelectedItem() != nil {
-			m.queue.Play(m.list.GlobalIndex())
-			m.playCurrent()
-		}
-		if msg.String() == "space" && m.list.FilterState() != list.Filtering {
-			m.err = m.player.TogglePause()
+		if next, cmd, handled := m.handleKeyPresses(msg.String()); handled {
+			return next, cmd
 		}
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		h, v := docStyle.GetFrameSize()
 		m.list.SetSize(msg.Width-h-m.imageWidth(), msg.Height-v)
 	case songMsg:
-		m.err = msg.err
-		if msg.err != nil {
-			m.list.Title = msg.err.Error()
-		}
-		m.queue.Load(msg.songs)
-		items := make([]list.Item, len(msg.songs))
-		for i, s := range msg.songs {
-			items[i] = s
-		}
-		return m, m.list.SetItems(items)
+		return m.setSongs(msg)
+	case songEndedMsg:
+		return m.playNext()
+	case coverMsg:
+		return m.setCover(msg)
 	}
+	return m.updateList(msg)
+}
 
+func (m model) handleKeyPresses(key string) (model, tea.Cmd, bool) {
+	if key == "ctrl+c" {
+		return m, tea.Quit, true
+	}
+	if m.list.FilterState() == list.Filtering {
+		return m, nil, false
+	}
+	switch key {
+	case "enter":
+		if m.list.SelectedItem() != nil {
+			m.queue.Play(m.list.GlobalIndex())
+			m.Play()
+		}
+		return m, nil, true
+	case "space":
+		fmt.Println(m.player.TogglePause())
+		return m, nil, true
+	}
+	return m, nil, false
+}
+
+func (m model) setSongs(msg songMsg) (model, tea.Cmd) {
+	m.list.Title = "Songs"
+	fmt.Println(msg.err)
+	m.queue.Load(msg.songs)
+	items := make([]list.Item, len(msg.songs))
+	for i, song := range msg.songs {
+		items[i] = song
+	}
+	set := m.list.SetItems(items)
+	cover := m.loadCover()
+	return m, tea.Batch(set, cover)
+}
+
+func (m model) updateList(msg tea.Msg) (model, tea.Cmd) {
 	var cmd tea.Cmd
 	m.list, cmd = m.list.Update(msg)
+	cover := m.loadCover()
+	return m, tea.Batch(cmd, cover)
+}
 
-	if s, ok := m.list.SelectedItem().(Song); ok && s.path != m.coverPath {
-		m.coverPath = s.path
-		m.cover = readCover(s.path)
+func (m *model) loadCover() tea.Cmd {
+	song, ok := m.list.SelectedItem().(Song)
+	if !ok || song.path == m.coverPath {
+		return nil
 	}
-	return m, tea.Batch(set, cmd)
+	m.coverPath = song.path
+	return func() tea.Msg {
+		return coverMsg{path: song.path, cover: ReadCover(song.path)}
+	}
+}
+
+func (m model) setCover(msg coverMsg) (model, tea.Cmd) {
+	if msg.path == m.coverPath {
+		m.cover = msg.cover
+	}
+	return m, nil
+}
+func (m *model) Play() {
+	song, ok := m.queue.Current()
+	if !ok {
+		return
+	}
+	fmt.Println(m.player.Play(song.path))
+	m.list.SetDelegate(delegate{list.NewDefaultDelegate(), song.path})
+}
+
+func (m model) playNext() (model, tea.Cmd) {
+	if m.queue.pos >= 0 && m.queue.pos < len(m.queue.songs) {
+		m.queue.Step(STEP_DELTA_ONE)
+		m.playNext()
+	}
+	return m, nil
 }
 
 type delegate struct {
@@ -195,17 +198,13 @@ func main() {
 		fmt.Println("error: ", err)
 		os.Exit(1)
 	}
-	l := list.New(nil, list.NewDefaultDelegate(), 0, 0)
-	p := tea.NewProgram(model{list: l, player: player})
+	p := tea.NewProgram(initialModel(player))
 	go player.Listen(func() { p.Send(songEndedMsg{}) })
 	_, err = p.Run()
 	if err != nil {
 		fmt.Println("error: ", err)
 	}
 	err = player.Close()
-	if err != nil {
-		fmt.Println("error: ", err)
-	}
 	if err != nil {
 		fmt.Println("error: ", err)
 		os.Exit(1)

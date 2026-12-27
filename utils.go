@@ -1,7 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"errors"
+	"image"
+	"image/draw"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -63,4 +66,21 @@ func readMetadata(path string) (tag.Metadata, error) {
 		err = errors.Join(err, f.Close())
 	}()
 	return tag.ReadFrom(f)
+}
+
+var blankCover = func() image.Image {
+	blank := image.NewRGBA(image.Rect(0, 0, 400, 400))
+	draw.Draw(blank, blank.Rect, image.White, image.Point{}, draw.Src)
+	return blank
+}()
+
+// `ReadCover` returns the cover image. on any error return a white image. pure flashbang
+func ReadCover(path string) image.Image {
+	metadata, _ := readMetadata(path)
+	if metadata != nil && metadata.Picture() != nil {
+		if img, _, err := image.Decode(bytes.NewReader(metadata.Picture().Data)); err != nil {
+			return img
+		}
+	}
+	return blankCover
 }
