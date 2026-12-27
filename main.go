@@ -7,13 +7,17 @@ import (
 	_ "image/png"
 	"io"
 	"os"
+	"time"
 
 	"charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 )
 
-var docStyle = lipgloss.NewStyle().Margin(1, 2)
+var (
+	docStyle  = lipgloss.NewStyle().Margin(1, 2)
+	listStyle = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color("240")).Padding(0, 1)
+)
 
 type model struct {
 	list          list.Model
@@ -34,19 +38,16 @@ type coverMsg struct {
 	cover image.Image
 }
 
+type coverDueMsg struct {
+	path string
+}
+
 type songEndedMsg struct{}
 
 func initialModel(p *Player) model {
-	l := list.New(nil, list.NewDefaultDelegate(), 0, 0)
+	l := list.New(nil, newDelegate(), 0, 0)
 	l.Title = "loading..."
 	return model{list: l, player: p}
-}
-
-func (m *model) playCurrent() {
-	if s, ok := m.queue.Current(); ok {
-		m.player.Play(s.path)
-		m.list.SetDelegate(delegate{list.NewDefaultDelegate(), s.path})
-	}
 }
 
 func (m model) imageWidth() int {
@@ -72,7 +73,9 @@ func (m model) Init() tea.Cmd {
 
 func (m model) View() tea.View {
 	w := m.imageWidth()
-	v := tea.NewView(docStyle.PaddingLeft(w).Render(m.list.View()))
+	bh, _ := listStyle.GetFrameSize()
+	box := listStyle.Width(m.list.Width() + bh).Render(m.list.View())
+	v := tea.NewView(docStyle.PaddingLeft(w).Render(box))
 	v.AltScreen = true
 	v.Images = []tea.Image{{
 		Image:  m.cover,
@@ -93,9 +96,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		h, v := docStyle.GetFrameSize()
-		m.list.SetSize(msg.Width-h-m.imageWidth(), msg.Height-v)
+		bh, bv := listStyle.GetFrameSize()
+		// total width - cover image width - 1(extra) - border
+		m.list.SetSize(max(msg.Width-h-m.imageWidth()-1-bh, 0), max(msg.Height-v-bv, 0))
 	case songMsg:
 		return m.setSongs(msg)
+	case coverDueMsg:
+		return m, m.fetchCover(msg.path)
 	case songEndedMsg:
 		return m.playNext()
 	case coverMsg:
@@ -119,7 +126,7 @@ func (m model) handleKeyPresses(key string) (model, tea.Cmd, bool) {
 		}
 		return m, nil, true
 	case "space":
-		fmt.Println(m.player.TogglePause())
+		_ = m.player.TogglePause()
 		return m, nil, true
 	}
 	return m, nil, false
@@ -127,7 +134,7 @@ func (m model) handleKeyPresses(key string) (model, tea.Cmd, bool) {
 
 func (m model) setSongs(msg songMsg) (model, tea.Cmd) {
 	m.list.Title = "Songs"
-	fmt.Println(msg.err)
+	_ = msg.err
 	m.queue.Load(msg.songs)
 	items := make([]list.Item, len(msg.songs))
 	for i, song := range msg.songs {
@@ -151,8 +158,20 @@ func (m *model) loadCover() tea.Cmd {
 		return nil
 	}
 	m.coverPath = song.path
+	return tea.Tick(COVER_DELAY, func(time.Time) tea.Msg {
+		return coverDueMsg{song.path}
+	})
+}
+
+func (m model) fetchCover(path string) tea.Cmd {
+	if path != m.coverPath {
+		return nil
+	}
 	return func() tea.Msg {
-		return coverMsg{path: song.path, cover: ReadCover(song.path)}
+		return coverMsg{
+			path:  path,
+			cover: ReadCover(path),
+		}
 	}
 }
 
@@ -167,8 +186,8 @@ func (m *model) Play() {
 	if !ok {
 		return
 	}
-	fmt.Println(m.player.Play(song.path))
-	m.list.SetDelegate(delegate{list.NewDefaultDelegate(), song.path})
+	_ = m.player.Play(song.path)
+	m.list.SetDelegate(delegate{newDelegate(), song.path})
 }
 
 func (m model) playNext() (model, tea.Cmd) {
@@ -184,9 +203,16 @@ type delegate struct {
 	playing string
 }
 
+func newDelegate() list.DefaultDelegate {
+	d := list.NewDefaultDelegate()
+	d.ShowDescription = false
+	d.SetSpacing(1)
+	return d
+}
+
 func (d delegate) Render(w io.Writer, m list.Model, idx int, item list.Item) {
 	if s, ok := item.(Song); ok && s.path == d.playing {
-		s.artist = "> playing" + s.artist
+		s.title = "> " + s.title
 		item = s
 	}
 	d.DefaultDelegate.Render(w, m, idx, item)

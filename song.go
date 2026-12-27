@@ -54,5 +54,5 @@ func (s Song) Description() string {
 }
 
 func (s Song) FilterValue() string {
-	return s.title + " " + s.artist
+	return s.Title()
 }
