@@ -25,6 +25,7 @@ type model struct {
 	queue         Queue
 	player        *Player
 	cover         image.Image
+	bar           playerBar
 	coverPath     string
 	width, height int
 }
@@ -51,12 +52,6 @@ func initialModel(p *Player) model {
 	return model{list: l, player: p}
 }
 
-func (m model) imageWidth() int {
-	h, v := docStyle.GetFrameSize()
-	// font being almost twice in height than width
-	return max(min((m.width-h)/2, (m.height-v)*2), 0)
-}
-
 func load() tea.Msg {
 	// read the config file
 	cfg, err := loadConfig()
@@ -75,7 +70,7 @@ func (m model) Init() tea.Cmd {
 func (m model) layout() (coverCols, CoverRow, boxRows, listCols int) {
 	h, v := docStyle.GetFrameSize()
 	width := m.width - h
-	boxRows = max(m.height-v, 0)
+	boxRows = max(m.height-v-4, 0)
 	// put cover inside a border and since its a square, it about twice as tall as it is wide
 	coverRows := max(min(boxRows-2, (width/2-2)/2), 0)
 	coverCols = 2 * coverRows
@@ -89,7 +84,10 @@ func (m model) View() tea.View {
 	cover := listStyle.Padding(0).Width(cols + 2).Height(boxRows).Render("")
 	songs := listStyle.Width(listCols).Height(boxRows).Render(m.list.View())
 	gap := strings.Repeat(" ", 2)
-	v := tea.NewView(docStyle.Render(lipgloss.JoinHorizontal(lipgloss.Top, cover, gap, songs)))
+	top := lipgloss.JoinHorizontal(lipgloss.Top, cover, gap, songs)
+	h, _ := docStyle.GetFrameSize()
+	bar := m.bar.View(m.width - h)
+	v := tea.NewView(docStyle.Render(lipgloss.JoinVertical(lipgloss.Left, top, bar)))
 	v.AltScreen = true
 	v.Images = []tea.Image{{
 		Image:  m.cover,
