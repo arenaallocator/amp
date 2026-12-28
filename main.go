@@ -7,6 +7,7 @@ import (
 	_ "image/png"
 	"io"
 	"os"
+	"strings"
 	"time"
 
 	"charm.land/bubbles/v2/list"
@@ -71,18 +72,31 @@ func (m model) Init() tea.Cmd {
 	return load
 }
 
+func (m model) layout() (coverCols, CoverRow, boxRows, listCols int) {
+	h, v := docStyle.GetFrameSize()
+	width := m.width - h
+	boxRows = max(m.height-v, 0)
+	// put cover inside a border and since its a square, it about twice as tall as it is wide
+	coverRows := max(min(boxRows-2, (width/2-2)/2), 0)
+	coverCols = 2 * coverRows
+	// -2 for gap between cover and box
+	listCols = max(width-(coverCols+2)-2, 0)
+	return coverCols, coverRows, boxRows, listCols
+}
+
 func (m model) View() tea.View {
-	w := m.imageWidth()
-	bh, _ := listStyle.GetFrameSize()
-	box := listStyle.Width(m.list.Width() + bh).Render(m.list.View())
-	v := tea.NewView(docStyle.PaddingLeft(w).Render(box))
+	cols, rows, boxRows, listCols := m.layout()
+	cover := listStyle.Padding(0).Width(cols + 2).Height(boxRows).Render("")
+	songs := listStyle.Width(listCols).Height(boxRows).Render(m.list.View())
+	gap := strings.Repeat(" ", 2)
+	v := tea.NewView(docStyle.Render(lipgloss.JoinHorizontal(lipgloss.Top, cover, gap, songs)))
 	v.AltScreen = true
 	v.Images = []tea.Image{{
 		Image:  m.cover,
-		X:      docStyle.GetMarginLeft(),
-		Y:      docStyle.GetMarginTop(),
-		Width:  w,
-		Height: w / 2,
+		X:      docStyle.GetMarginLeft() + 1,
+		Y:      docStyle.GetMarginTop() + 1 + (boxRows-2-rows)/2,
+		Width:  cols,
+		Height: rows,
 	}}
 	return v
 }
@@ -95,10 +109,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
-		h, v := docStyle.GetFrameSize()
+		_, _, boxRows, listCols := m.layout()
 		bh, bv := listStyle.GetFrameSize()
 		// total width - cover image width - 1(extra) - border
-		m.list.SetSize(max(msg.Width-h-m.imageWidth()-1-bh, 0), max(msg.Height-v-bv, 0))
+		m.list.SetSize(max(listCols-bh, 0), max(boxRows-bv, 0))
 	case songMsg:
 		return m.setSongs(msg)
 	case coverDueMsg:
